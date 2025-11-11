@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Árbol AVL en Python</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='arbol.css') }}">
+  <style>
+    .recorrido-controls {
+      display: flex;
+      gap: 5px;
+      margin-top: 8px;
+    }
+    .recorrido-controls button {
+      padding: 6px 10px;
+      border: none;
+      border-radius: 8px;
+      color: white;
+      font-weight: bold;
+      cursor: pointer;
+      transition: 0.2s;
+    }
+    .recorrido-controls button:hover {
+      transform: scale(1.05);
+    }
+    .btn-play { background: linear-gradient(90deg, #00ff88, #00cc66); }
+    .btn-pause { background: linear-gradient(90deg, #ffaa00, #ff8800); }
+    .btn-reset { background: linear-gradient(90deg, #ff4b1f, #ff9068); }
+  </style>
+</head>
+<body>
+
+  <div class="app-container">
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <h1>🌳 AVL Tree (Python)</h1>
+      </div>
+
+      <div class="sidebar-content">
+        <div class="control-section">
+          <h3>Controles</h3>
+          <label for="nodeValue">Valor del Nodo</label>
+          <input type="number" id="nodeValue" placeholder="Ingresa un número" />
+
+          <div class="button-group">
+            <button class="btn btn-primary" onclick="insertNode()">Insertar</button>
+            <button class="btn btn-danger" onclick="deleteNode()">Eliminar</button>
+            <button class="btn btn-warning" onclick="clearTree()">Limpiar</button>
+          </div>
+
+          <h3>Recorridos</h3>
+          <select id="traversalSelect" class="traversal-select">
+            <option value="inorder">Inorden</option>
+            <option value="preorder">Preorden</option>
+            <option value="postorder">Postorden</option>
+          </select>
+
+          <div class="recorrido-controls">
+            <button class="btn-play" onclick="startTraversal()">▶️</button>
+            <button class="btn-pause" onclick="pauseTraversal()">⏸</button>
+            <button class="btn-reset" onclick="resetTraversal()">🔁</button>
+          </div>
+
+          <div class="info-card">
+            <p><strong>Inorden:</strong> <span id="inorderOutput">[ ]</span></p>
+            <p><strong>Preorden:</strong> <span id="preorderOutput">[ ]</span></p>
+            <p><strong>Postorden:</strong> <span id="postorderOutput">[ ]</span></p>
+          </div>
+
+          <h3>Información del Árbol</h3>
+          <div class="info-card">
+            <p>Nodos: <span id="nodeCount">0</span></p>
+            <p>Altura: <span id="treeHeight">0</span></p>
+            <p>Balanceado: <span id="isBalanced">Sí</span></p>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <canvas id="treeCanvas" width="1000" height="600"></canvas>
+    </main>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('treeCanvas');
+    const ctx = canvas.getContext('2d');
+    let currentTree = null;
+    let traversalOrder = [];
+    let traversalType = "inorder";
+    let traversalIndex = 0;
+    let traversalInterval = null;
+    let paused = false;
+
+    // === Dibujo del árbol ===
+    function clearCanvas() { ctx.clearRect(0, 0, canvas.width, canvas.height); }
+
+    function drawNode(node, x, y, offsetX, highlightValue = null) {
+      if (!node) return;
+      const radius = 25;
+      const verticalSpacing = 80;
+
+      // líneas hacia hijos
+      if (node.left) {
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - offsetX, y + verticalSpacing);
+        ctx.strokeStyle = "#00ffff";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        drawNode(node.left, x - offsetX, y + verticalSpacing, offsetX / 1.8, highlightValue);
+      }
+      if (node.right) {
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + offsetX, y + verticalSpacing);
+        ctx.strokeStyle = "#00ffff";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        drawNode(node.right, x + offsetX, y + verticalSpacing, offsetX / 1.8, highlightValue);
+      }
+
+      // nodo
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, 2 * Math.PI);
+      ctx.fillStyle = node.value === highlightValue ? "#ffcc00" : "#1e90ff";
+      ctx.shadowColor = node.value === highlightValue ? "#ffff66" : "transparent";
+      ctx.shadowBlur = node.value === highlightValue ? 25 : 0;
+      ctx.fill();
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "16px Arial";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(node.value, x, y);
+      ctx.shadowBlur = 0;
+    }
+
+    function drawTree(treeData, highlightValue = null) {
+      clearCanvas();
+      if (!treeData) return;
+      drawNode(treeData, canvas.width / 2, 60, 250, highlightValue);
+    }
+
+    // === Funciones Flask ===
+    async function insertNode() {
+      const value = parseInt(document.getElementById('nodeValue').value);
+      if (isNaN(value)) return alert("⚠️ Ingresa un número válido");
+      const res = await fetch('/insert', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ value })
+      });
+      const data = await res.json();
+      updateInfo(data);
+      drawTree(data.tree);
+      currentTree = data;
+    }
+
+    async function deleteNode() {
+      const value = parseInt(document.getElementById('nodeValue').value);
+      if (isNaN(value)) return alert("⚠️ Ingresa un número válido");
+      const res = await fetch('/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ value })
+      });
+      const data = await res.json();
+      updateInfo(data);
+      drawTree(data.tree);
+      currentTree = data;
+    }
+
+    async function clearTree() {
+      await fetch('/clear', { method: 'POST' });
+      clearCanvas();
+      document.getElementById("nodeCount").textContent = 0;
+      document.getElementById("treeHeight").textContent = 0;
+      document.getElementById("isBalanced").textContent = "Sí";
+      document.getElementById("inorderOutput").textContent = "[ ]";
+      document.getElementById("preorderOutput").textContent = "[ ]";
+      document.getElementById("postorderOutput").textContent = "[ ]";
+      currentTree = null;
+      resetTraversal();
+    }
+
+    function updateInfo(data) {
+      document.getElementById("nodeCount").textContent = data.count;
+      document.getElementById("treeHeight").textContent = data.height;
+      document.getElementById("isBalanced").textContent = data.balanced ? "Sí" : "No";
+      document.getElementById("inorderOutput").textContent = `[ ${data.inorder.join(', ')} ]`;
+      document.getElementById("preorderOutput").textContent = `[ ${data.preorder.join(', ')} ]`;
+      document.getElementById("postorderOutput").textContent = `[ ${data.postorder.join(', ')} ]`;
+    }
+
+    // === Recorrido dinámico ===
+    function startTraversal() {
+      if (!currentTree) return alert("⚠️ Inserta nodos primero");
+
+      if (paused) { paused = false; return; }
+
+      traversalType = document.getElementById("traversalSelect").value;
+      traversalOrder = currentTree[traversalType];
+      traversalIndex = 0;
+      paused = false;
+
+      if (traversalInterval) clearInterval(traversalInterval);
+      traversalInterval = setInterval(() => {
+        if (paused) return;
+        if (traversalIndex >= traversalOrder.length) {
+          clearInterval(traversalInterval);
+          drawTree(currentTree.tree);
+          return;
+        }
+        const currentValue = traversalOrder[traversalIndex];
+        drawTree(currentTree.tree, currentValue);
+        traversalIndex++;
+      }, 700);
+    }
+
+    function pauseTraversal() { paused = true; }
+
+    function resetTraversal() {
+      clearInterval(traversalInterval);
+      traversalInterval = null;
+      traversalIndex = 0;
+      paused = false;
+      if (currentTree) drawTree(currentTree.tree);
+    }
+  </script>
+</body>
+</html>
